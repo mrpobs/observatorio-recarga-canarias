@@ -1,0 +1,14 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+*.tmp
+*.log
+Thumbs.db
+.DS_Store
+
+# Rondas: se consolidan en releases mensuales, no en el repositorio
+recarga/data/estado/20*/
+recarga/data/mensual/

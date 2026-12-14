@@ -1,0 +1,41 @@
+name: Recarga · ronda de estado
+on:
+  schedule:
+    - cron: "17 */4 * * *"   # cada 4 horas (UTC), minuto 17 para evitar picos de GitHub
+  workflow_dispatch:
+    inputs:
+      limite:
+        description: "Consultar solo N Locations (vacío = todas)"
+        required: false
+permissions:
+  contents: write
+concurrency:
+  group: datos-repo
+  cancel-in-progress: false
+jobs:
+  ronda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: recarga/requirements.txt
+      - run: pip install -r recarga/requirements.txt
+      - name: Ronda
+        run: python recarga/src/ronda_estado.py ${{ inputs.limite && format('--limite {0}', inputs.limite) || '' }}
+      - name: Consolidar en la release del mes
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/recarga_release.py consolidar
+      - name: Copia de seguridad de la ronda
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ronda-recarga-${{ github.run_id }}
+          path: recarga/data/estado/
+          retention-days: 30
+          if-no-files-found: ignore
