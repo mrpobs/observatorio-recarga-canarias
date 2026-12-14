@@ -13,6 +13,7 @@ Reglas metodológicas heredadas de Mapa REVEE:
 from __future__ import annotations
 
 import argparse
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
@@ -27,6 +28,15 @@ CATALOGO = RAIZ / "catalogo" / "locations_oficial.csv"
 DESTINO = RAIZ / "data" / "estado"
 CABECERAS = {"Accept": "application/json", "User-Agent": "observatorio-recarga-canarias/0.1"}
 UMBRAL_FALLO = 0.20  # fracción máxima de Locations fallidas antes de marcar la ronda como errónea
+
+# Freno: si REVE rechaza o falla en bloque, se vuelve a una ronda cada 4 h durante
+# DIAS_FRENO días. Pasado ese plazo se reintenta el ritmo horario; si la ronda sale
+# limpia, el freno se retira solo.
+FRENO = RAIZ / "FRENO.json"
+UMBRAL_FRENO = 0.10   # fracción de Locations fallidas que activa el freno
+MAX_RECHAZOS = 3      # respuestas 403/429 que activan el freno aunque no lleguen al umbral
+DIAS_FRENO = 7
+HORAS_LENTAS = 4
 
 
 def ahora_utc() -> str:
@@ -73,7 +83,37 @@ def consultar(sesion: requests.Session, location_id: str, reintentos: int = 2) -
     return None, None, ultimo_error
 
 
+def freno_activo(ahora: datetime) -> dict | None:
+    """Devuelve el freno si está vigente (menos de DIAS_FRENO días)."""
+    if not FRENO.exists():
+        return None
+    datos = json.loads(FRENO.read_text(encoding="utf-8"))
+    desde = datetime.fromisoformat(datos["desde_utc"])
+    return datos if (ahora - desde).total_seconds() < DIAS_FRENO * 86400 else None
+
+
+def evaluar_freno(df_int: pd.DataFrame, ahora: datetime) -> str | None:
+    """Motivo para activar el freno, o None si la ronda es aceptable."""
+    if df_int.empty:
+        return None
+    errores = df_int["error"].fillna("")
+    rechazos = int(errores.str.contains(r"HTTP (?:403|429)").sum())
+    fallidas = int((df_int["error"].notna() & (df_int["http_status"] != 404)).sum())
+    if rechazos >= MAX_RECHAZOS:
+        return f"{rechazos} respuestas 403/429"
+    if fallidas / len(df_int) > UMBRAL_FRENO:
+        return f"{fallidas} de {len(df_int)} Locations fallidas"
+    return None
+
+
 def ejecutar(limite: int | None = None, pausa: float = 0.05) -> int:
+    ahora = datetime.now(timezone.utc)
+    freno = freno_activo(ahora)
+    if freno and ahora.hour % HORAS_LENTAS != 0:
+        print(f"Freno activo desde {freno['desde_utc']} ({freno['motivo']}): "
+              f"solo se consulta cada {HORAS_LENTAS} h. Ronda omitida.")
+        return 0
+
     catalogo = pd.read_csv(CATALOGO, dtype=str)
     ids = catalogo["location_id"].dropna().unique().tolist()[:limite]
     inicio = datetime.now(timezone.utc)
@@ -109,6 +149,16 @@ def ejecutar(limite: int | None = None, pausa: float = 0.05) -> int:
     print(f"Ronda {ronda}: {len(ids)} Locations, {len(evses)} EVSE, "
           f"{fallidas} fallidas, {no_encontradas} no encontradas (404), {duracion:.1f} min")
     print(f"Estados: {resumen}")
+
+    motivo = evaluar_freno(df_int, inicio)
+    if motivo:
+        FRENO.write_text(json.dumps({"desde_utc": inicio.isoformat(), "motivo": motivo},
+                                    ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"::error::Freno activado ({motivo}): rondas cada {HORAS_LENTAS} h durante {DIAS_FRENO} días.")
+        return 1
+    if FRENO.exists() and not freno_activo(inicio):
+        FRENO.unlink()
+        print("Freno caducado y ronda limpia: se vuelve al ritmo horario.")
     return 1 if ids and fallidas / len(ids) > UMBRAL_FALLO else 0
 
 

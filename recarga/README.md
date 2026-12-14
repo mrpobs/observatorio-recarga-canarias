@@ -15,7 +15,7 @@ Observación periódica del estado operativo de los puntos de recarga públicos 
 
 Las rondas no se versionan en el repositorio: cada ejecución las acumula en la release del mes (`scripts/recarga_release.py`). Para trabajar en local: `python scripts/recarga_release.py bajar 202612`.
 
-La ronda se ejecuta cada 4 horas con GitHub Actions (`.github/workflows/recarga-estado.yml`).
+La ronda se ejecuta cada hora con GitHub Actions (`.github/workflows/recarga-estado.yml`). Si REVE responde con 403/429 o fallan más del 10 % de las consultas, se crea `recarga/FRENO.json` y durante 7 días la ronda solo se ejecuta cada 4 h; la ejecución que lo activa sale en rojo para que llegue el aviso por correo.
 
 ## Reglas metodológicas
 

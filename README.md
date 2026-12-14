@@ -4,7 +4,7 @@ Registro periódico del estado operativo de los puntos de recarga públicos de C
 
 - Metodología, fuentes y estructura de datos: [`recarga/README.md`](recarga/README.md).
 - Las observaciones se acumulan en releases mensuales (`recarga-estado-AAAAMM`).
-- La ronda se ejecuta cada 4 horas con GitHub Actions.
+- La ronda se ejecuta cada hora con GitHub Actions, con freno automático a cada 4 h si REVE rechaza peticiones.
 
 Los datos proceden de fuentes públicas. Este repositorio no representa a REVE ni a Red Eléctrica.
 

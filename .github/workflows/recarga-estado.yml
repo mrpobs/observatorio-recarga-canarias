@@ -1,7 +1,7 @@
 name: Recarga · ronda de estado
 on:
   schedule:
-    - cron: "17 */4 * * *"   # cada 4 horas (UTC), minuto 17 para evitar picos de GitHub
+    - cron: "17 * * * *"   # cada hora (UTC), minuto 17; con FRENO.json activo, solo cada 4 h
   workflow_dispatch:
     inputs:
       limite:
@@ -31,6 +31,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/recarga_release.py consolidar
+      - name: Guardar el estado del freno
+        if: always()
+        run: |
+          git add -A recarga/FRENO.json 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "recarga: cambio de freno $(date -u +%Y%m%dT%H%MZ)"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
       - name: Copia de seguridad de la ronda
         if: failure()
         uses: actions/upload-artifact@v4
